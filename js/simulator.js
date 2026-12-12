@@ -1,10 +1,14 @@
+
+
 "use strict";
 
 const INITIAL_PROCESSES = [
-  { id: "P1", arrival: 0, burst: 5, priority: 2 },
-  { id: "P2", arrival: 1, burst: 3, priority: 1 },
-  { id: "P3", arrival: 2, burst: 8, priority: 3 },
-  { id: "P4", arrival: 3, burst: 2, priority: 4 },
+  { id: "P1", arrival: 0, burst: 15, priority: 3 },
+  { id: "P2", arrival: 1, burst: 8, priority: 2 },
+  { id: "P3", arrival: 2, burst: 6, priority: 1 },
+  { id: "P4", arrival: 3, burst: 10, priority: 4 },
+  { id: "P5", arrival: 4, burst: 12, priority: 5 },
+  { id: "P6", arrival: 6, burst: 7, priority: 2 },
 ];
 
 const PROCESS_COLORS = [
@@ -15,6 +19,8 @@ const PROCESS_COLORS = [
   "#ffcf91",
   "#a9d9bd",
 ];
+
+
 
 const elements = {
   tableBody: document.getElementById("process-table-body"),
@@ -51,12 +57,18 @@ const elements = {
   toast: document.getElementById("toast"),
 };
 
+
+
 let processes = INITIAL_PROCESSES.map((process, index) => ({
   ...process,
   order: index,
 }));
 
 let toastTimeout;
+let lastSegments = [];
+let ganttResizeTimer;
+
+
 
 function selectedAlgorithm() {
   return (
@@ -101,6 +113,8 @@ function updateStep(step) {
   });
 }
 
+
+
 function updateQuantumVisibility() {
   const isRoundRobin = selectedAlgorithm() === "rr";
 
@@ -110,6 +124,7 @@ function updateQuantumVisibility() {
   elements.quantumError.textContent = "";
   elements.quantumInput.removeAttribute("aria-invalid");
 }
+
 
 
 function updateProcessCount() {
@@ -253,21 +268,33 @@ function syncDrafts() {
   });
 }
 
-// Keeps IDs sequential (P1, P2, P3, ...) with no gaps after a removal.
-function renumberProcesses() {
-  processes.forEach((process, index) => {
-    process.id = `P${index + 1}`;
-    process.order = index;
-  });
+function getNextProcessNumber() {
+  const used = new Set(processes.map((process) => Number(process.id.slice(1))));
+
+  let number = 1;
+  while (used.has(number)) number++;
+
+  return number;
 }
 
 function addProcess() {
   syncDrafts();
-  const id = `P${processes.length + 1}`;
-  processes.push({ id, arrival: 0, burst: 1, priority: 1, order: processes.length });
+
+  const number = getNextProcessNumber();
+  const id = `P${number}`;
+
+  processes.push({ id, arrival: 0, burst: 1, priority: 1, order: number - 1 });
+
+  // Keep rows in P1, P2, P3... order so a refilled gap lands in its original place.
+  processes.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+
   renderProcessRows();
   clearResults();
-  elements.tableBody.lastElementChild.querySelector('[data-field="arrival"]').focus();
+
+  elements.tableBody
+    .querySelector(`tr[data-process-id="${id}"] [data-field="arrival"]`)
+    .focus();
+
   setStatus("Process added!", `${id} is ready to configure.`);
   updateStep(1);
 }
@@ -275,12 +302,13 @@ function addProcess() {
 function removeProcess(id) {
   syncDrafts();
   processes = processes.filter(process => process.id !== id);
-  renumberProcesses();
   renderProcessRows();
   clearResults();
-  setStatus("Process removed.", "Remaining processes were renumbered. Update them before running again.");
+  setStatus("Process removed.", "Update your processes before running again.");
   updateStep(1);
 }
+
+
 
 function getSortedByArrival(items) {
   return [...items].sort((a, b) => a.arrival - b.arrival || Number(a.id.slice(1)) - Number(b.id.slice(1)));
@@ -292,6 +320,7 @@ function addSegment(segments, processId, start, end) {
   if (segments.length >= 4000) throw new Error("This schedule exceeds 4,000 execution segments. Increase the time quantum or reduce burst times.");
   segments.push({ id: processId, start, end });
 }
+
 
 
 function runFCFS(items) {
@@ -326,6 +355,8 @@ function runFCFS(items) {
     completed,
   };
 }
+
+
 
 function runSJF(items) {
   const pending = [...items];
@@ -378,6 +409,8 @@ function runSJF(items) {
   };
 }
 
+
+
 function runPriority(items) {
   const pending = [...items];
 
@@ -428,6 +461,8 @@ function runPriority(items) {
     completed,
   };
 }
+
+
 
 function runRoundRobin(items, quantum) {
   const sorted = getSortedByArrival(items);
@@ -498,6 +533,8 @@ function runRoundRobin(items, quantum) {
   };
 }
 
+
+
 function calculateMetrics(items, completed) {
   const byId = new Map(completed.map((p) => [p.id, p]));
 
@@ -535,60 +572,134 @@ function calculateMetrics(items, completed) {
 }
 
 
+
 function processColor(id) {
   const number = Number(id.replace("P", "")) || 1;
 
   return PROCESS_COLORS[(number - 1) % PROCESS_COLORS.length];
 }
 
+
+
 function formatTime(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
 
+// Results (table + summary) always show two decimal places, e.g. 15.00
+function formatMs(value) {
+  return value.toFixed(2);
+}
+
 function renderGantt(segments) {
+  lastSegments = segments;
+  drawGantt();
+}
+
+function drawGantt() {
+  const segments = lastSegments;
   elements.ganttChart.replaceChildren();
-  if (!segments.length) return;
-  const total = segments.at(-1).end;
-  const minDuration = segments.reduce((min, seg) => Math.min(min, seg.end - seg.start), Infinity);
-  // Keep the normal chart proportional and scrollable. Extreme ratios use a clearly labeled readable fallback.
-  const requiredWidth = Math.ceil(total / minDuration * 100);
-  const proportional = requiredWidth <= 120000;
-  const track = document.createElement("div");
-  track.className = "gantt-track";
-  track.style.minWidth = `${proportional ? requiredWidth : segments.length * 100}px`;
-  segments.forEach((segment, index) => {
-    const duration = segment.end - segment.start;
-    const cell = document.createElement("div");
-    cell.className = "gantt-cell";
-    cell.style.flex = `${proportional ? duration : 1} 0 0px`;
-    const block = document.createElement("div");
-    block.className = `gantt-segment${segment.id === "IDLE" ? " is-idle" : ""}`;
-    if (segment.id !== "IDLE") block.style.backgroundColor = processColor(segment.id);
-    const processLabel = document.createElement("strong");
-    processLabel.className = "gantt-process-label";
-    processLabel.textContent = segment.id;
-    const durationLabel = document.createElement("small");
-    durationLabel.className = "gantt-duration";
-    durationLabel.textContent = `${formatTime(duration / 100)} ms`;
-    block.append(processLabel, durationLabel);
-    block.title = `${segment.id}: ${formatTime(segment.start / 100)}–${formatTime(segment.end / 100)} ms`;
-    block.setAttribute("aria-label", block.title);
-    const marker = document.createElement("span");
-    marker.className = "gantt-time";
-    marker.textContent = formatTime(segment.start / 100);
-    cell.append(block, marker);
-    if (index === segments.length - 1) {
-      const end = document.createElement("span");
-      end.className = "gantt-time is-end";
-      end.textContent = formatTime(segment.end / 100);
-      cell.append(end);
+
+  const avail = elements.ganttChart.clientWidth;
+  // Results panel may still be collapsed; openResults() draws again once visible.
+  if (!segments.length || avail <= 0) return;
+
+  // Wrap into balanced rows so no block gets too narrow to read.
+  const cap = Math.max(4, Math.floor(avail / 56));
+  const rowCount = Math.ceil(segments.length / cap);
+  const perRow = Math.ceil(segments.length / rowCount);
+  const rows = [];
+  for (let i = 0; i < segments.length; i += perRow) rows.push(segments.slice(i, i + perRow));
+
+  let proportional = true;
+
+  rows.forEach((row) => {
+    const rowTotal = row.at(-1).end - row[0].start;
+    const durations = row.map((s) => s.end - s.start);
+    const minPx = Math.min(...durations.map((d) => (d / rowTotal) * avail));
+    const usePure = minPx >= 56;
+    if (!usePure) proportional = false;
+
+    // Pure proportional when it fits, otherwise blend with equal widths for readability.
+    const weights = durations.map((d) =>
+      usePure ? d / rowTotal : 0.4 * (d / rowTotal) + 0.6 / row.length,
+    );
+
+    // Decide which timestamps fit without overlapping.
+    const candidates = row.map((s, i) => {
+      const text = formatTime(s.start / 100);
+      const w = text.length * 11 + 12;
+      const left = weights.slice(0, i).reduce((a, b) => a + b, 0) * avail;
+      return { index: i, text, w, pos: i === 0 ? w / 2 : left, isEnd: false };
+    });
+    const endText = formatTime(row.at(-1).end / 100);
+    const endW = endText.length * 11 + 12;
+    candidates.push({ index: row.length - 1, text: endText, w: endW, pos: avail - endW / 2, isEnd: true });
+
+    const kept = [];
+    for (const c of candidates) {
+      const fits = () => !kept.length || c.pos - kept.at(-1).pos >= (c.w + kept.at(-1).w) / 2;
+      if (c.isEnd) while (kept.length > 1 && !fits()) kept.pop();
+      if (fits() || c.isEnd) kept.push(c);
     }
-    track.append(cell);
+
+    const track = document.createElement("div");
+    track.className = "gantt-track";
+
+    row.forEach((segment, index) => {
+      const duration = segment.end - segment.start;
+      const px = weights[index] * avail;
+
+      const cell = document.createElement("div");
+      cell.className = "gantt-cell";
+      cell.style.flex = `${weights[index]} 0 0px`;
+
+      const block = document.createElement("div");
+      block.className = "gantt-segment";
+      if (segment.id === "IDLE") block.classList.add("is-idle");
+      if (px < 72) block.classList.add("is-narrow");
+      if (px < 44) block.classList.add("is-tiny");
+      if (segment.id !== "IDLE") block.style.backgroundColor = processColor(segment.id);
+
+      const processLabel = document.createElement("strong");
+      processLabel.className = "gantt-process-label";
+      processLabel.textContent = segment.id === "IDLE" ? "Idle" : segment.id;
+
+      const durationLabel = document.createElement("small");
+      durationLabel.className = "gantt-duration";
+      durationLabel.textContent = `${formatTime(duration / 100)} ms`;
+
+      block.append(processLabel, durationLabel);
+      block.title = `${segment.id}: ${formatTime(segment.start / 100)}–${formatTime(segment.end / 100)} ms`;
+      block.setAttribute("aria-label", block.title);
+      cell.append(block);
+
+      if (kept.some((k) => !k.isEnd && k.index === index)) {
+        const marker = document.createElement("span");
+        marker.className = "gantt-time";
+        marker.textContent = formatTime(segment.start / 100);
+        cell.append(marker);
+      }
+
+      if (index === row.length - 1) {
+        const end = document.createElement("span");
+        end.className = "gantt-time is-end";
+        end.textContent = formatTime(segment.end / 100);
+        cell.append(end);
+      }
+
+      track.append(cell);
+    });
+
+    elements.ganttChart.append(track);
   });
-  elements.ganttChart.append(track);
+
+  elements.ganttChart.classList.toggle("is-dense", rows.length > 1);
   elements.ganttChart.dataset.proportional = String(proportional);
+  elements.ganttChart.dataset.rows = String(rows.length);
   updateGanttNote();
 }
+
+
 
 function renderComputationTable(rows) {
   elements.computationBody.replaceChildren();
@@ -621,7 +732,7 @@ function renderComputationTable(rows) {
         label.append(text);
         td.append(label);
       } else {
-        td.textContent = formatTime(value / 100);
+        td.textContent = formatMs(value / 100);
       }
 
       tr.append(td);
@@ -631,17 +742,28 @@ function renderComputationTable(rows) {
   });
 }
 
+
+
 function updateGanttNote() {
-  const scroll = elements.ganttChart.closest(".gantt-scroll");
   const note = document.getElementById("gantt-scale-note");
-  const notToScale = elements.ganttChart.dataset.proportional === "false";
-  note.textContent = "Execution time (ms)" + (notToScale ? " · Blocks are not to scale; timestamps remain exact." : "") + (scroll.clientWidth > 0 && scroll.scrollWidth > scroll.clientWidth + 1 ? " · Scroll horizontally to view the full schedule." : "");
+  const data = elements.ganttChart.dataset;
+
+  note.textContent =
+    "Execution time (ms)" +
+    (data.proportional === "false" ? " · Block widths are adjusted for readability; timestamps remain exact." : "") +
+    (Number(data.rows) > 1 ? " · The timeline continues on the next row." : "");
 }
-window.addEventListener("resize", updateGanttNote);
+
+window.addEventListener("resize", () => {
+  window.clearTimeout(ganttResizeTimer);
+  ganttResizeTimer = window.setTimeout(() => {
+    if (!elements.resultsContent.hidden) drawGantt();
+  }, 150);
+});
 
 function openResults() {
   elements.resultsContent.hidden = false;
-  updateGanttNote();
+  drawGantt();
 
   elements.resultsShell.classList.add("is-open");
 
@@ -660,14 +782,15 @@ function closeResults() {
 }
 
 function clearResults() {
+  lastSegments = [];
   elements.ganttChart.replaceChildren();
 
   elements.computationBody.replaceChildren();
 
-  elements.totalWaiting.textContent = "0 ms";
+  elements.totalWaiting.textContent = "0.00 ms";
   elements.averageWaiting.textContent = "0.00 ms";
 
-  elements.totalTurnaround.textContent = "0 ms";
+  elements.totalTurnaround.textContent = "0.00 ms";
   elements.averageTurnaround.textContent = "0.00 ms";
 
   elements.resultAlgorithm.textContent = "—";
@@ -681,6 +804,8 @@ function clearResults() {
 
   closeResults();
 }
+
+
 
 function runSimulation() {
   clearResults();
@@ -761,11 +886,11 @@ function runSimulation() {
   renderComputationTable(metrics.rows);
 
   // Update summary cards.
-  elements.totalWaiting.textContent = `${formatTime(metrics.totalWaiting / 100)} ms`;
+  elements.totalWaiting.textContent = `${formatMs(metrics.totalWaiting / 100)} ms`;
 
   elements.averageWaiting.textContent = `${(metrics.averageWaiting / 100).toFixed(2)} ms`;
 
-  elements.totalTurnaround.textContent = `${formatTime(metrics.totalTurnaround / 100)} ms`;
+  elements.totalTurnaround.textContent = `${formatMs(metrics.totalTurnaround / 100)} ms`;
 
   elements.averageTurnaround.textContent = `${(metrics.averageTurnaround / 100).toFixed(2)} ms`;
 
@@ -795,6 +920,8 @@ function runSimulation() {
   });
 }
 
+
+
 function resetSimulation() {
   processes = INITIAL_PROCESSES.map((process, index) => ({
     ...process,
@@ -823,6 +950,8 @@ function resetSimulation() {
   showToast("Simulator has been reset to its initial values.", "success");
 }
 
+
+
 function clearAllProcesses() {
   if (!processes.length) return;
   processes = [];
@@ -840,6 +969,8 @@ function clearAllProcesses() {
 
   showToast("All process entries have been cleared.", "success");
 }
+
+
 
 elements.addButton.addEventListener("click", addProcess);
 
@@ -920,7 +1051,7 @@ elements.resultsToggle.addEventListener("click", () => {
   if (isExpanded) {
     closeResults();
   } else {
-    if (!elements.ganttChart.children.length) {
+    if (!lastSegments.length) {
       showToast("Run a simulation first to view results.");
 
       return;
@@ -929,6 +1060,8 @@ elements.resultsToggle.addEventListener("click", () => {
     openResults();
   }
 });
+
+
 
 renderProcessRows();
 updateQuantumVisibility();
