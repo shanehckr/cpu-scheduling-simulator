@@ -1,6 +1,9 @@
-
-
 "use strict";
+
+const ALLOW_DECIMAL_PRIORITY = true;
+const PRIORITY_MIN = ALLOW_DECIMAL_PRIORITY ? 0.01 : 1;
+const PROCESS_ID_PATTERN = /^P[1-9]\d*$/;
+const DECIMAL_PATTERN = /^(\d+\.?\d*|\.\d+)$/;
 
 const INITIAL_PROCESSES = [
   { id: "P1", arrival: 0, burst: 15, priority: 3 },
@@ -19,8 +22,6 @@ const PROCESS_COLORS = [
   "#ffcf91",
   "#a9d9bd",
 ];
-
-
 
 const elements = {
   tableBody: document.getElementById("process-table-body"),
@@ -57,8 +58,6 @@ const elements = {
   toast: document.getElementById("toast"),
 };
 
-
-
 let processes = INITIAL_PROCESSES.map((process, index) => ({
   ...process,
   order: index,
@@ -67,8 +66,6 @@ let processes = INITIAL_PROCESSES.map((process, index) => ({
 let toastTimeout;
 let lastSegments = [];
 let ganttResizeTimer;
-
-
 
 function selectedAlgorithm() {
   return (
@@ -113,8 +110,6 @@ function updateStep(step) {
   });
 }
 
-
-
 function updateQuantumVisibility() {
   const isRoundRobin = selectedAlgorithm() === "rr";
 
@@ -125,8 +120,6 @@ function updateQuantumVisibility() {
   elements.quantumInput.removeAttribute("aria-invalid");
 }
 
-
-
 function updateProcessCount() {
   const count = processes.length;
   elements.processCount.textContent = `${count} ${count === 1 ? "PROCESS" : "PROCESSES"}`;
@@ -136,13 +129,14 @@ function updateProcessCount() {
 
 function createNumberInput(field, value, label, min = 0) {
   const input = document.createElement("input");
+  const wholeOnly = field === "priority" && !ALLOW_DECIMAL_PRIORITY;
 
   input.type = "number";
   input.className = "number-input";
   input.min = String(min);
-  input.step = field === "priority" ? "1" : "0.01";
+  input.step = wholeOnly ? "1" : field === "priority" ? "any" : "0.01";
   input.value = String(value);
-  input.inputMode = "numeric";
+  input.inputMode = wholeOnly ? "numeric" : "decimal";
 
   input.dataset.field = field;
   input.setAttribute("aria-label", label);
@@ -155,12 +149,11 @@ function createNumberInput(field, value, label, min = 0) {
 function renderProcessRows() {
   elements.tableBody.replaceChildren();
 
-  processes.forEach((process, index) => {
+  processes.forEach((process) => {
     const row = document.createElement("tr");
     row.style.backgroundColor = processColor(process.id);
     row.dataset.processId = process.id;
 
-    // Process identity
     const identityCell = document.createElement("td");
 
     const identity = document.createElement("div");
@@ -172,7 +165,6 @@ function renderProcessRows() {
     identity.append(name);
     identityCell.append(identity);
 
-    // Arrival Time
     const arrivalCell = document.createElement("td");
 
     arrivalCell.append(
@@ -184,14 +176,12 @@ function renderProcessRows() {
       ),
     );
 
-    // Burst Time
     const burstCell = document.createElement("td");
 
     burstCell.append(
       createNumberInput("burst", process.burst, `${process.id} burst time`, 0.01),
     );
 
-    // Priority
     const priorityCell = document.createElement("td");
 
     priorityCell.append(
@@ -199,11 +189,10 @@ function renderProcessRows() {
         "priority",
         process.priority,
         `${process.id} priority`,
-        1,
+        PRIORITY_MIN,
       ),
     );
 
-    // Remove button
     const actionCell = document.createElement("td");
 
     const removeButton = document.createElement("button");
@@ -229,34 +218,70 @@ function renderProcessRows() {
   document.getElementById("process-empty").hidden = processes.length !== 0;
 }
 
+function fieldMessage(field) {
+  if (field === "arrival") {
+    return "Arrival time must be 0 or greater (up to 2 decimal places).";
+  }
+  if (field === "burst") {
+    return "Burst time must be greater than 0 (up to 2 decimal places).";
+  }
+  return ALLOW_DECIMAL_PRIORITY
+    ? "Priority must be greater than 0 (up to 2 decimal places)."
+    : "Priority must be a positive whole number.";
+}
+
+function isValidFieldValue(field, value) {
+  if (!DECIMAL_PATTERN.test(value)) return false;
+
+  const number = Number(value);
+  if (!Number.isFinite(number)) return false;
+
+  const min = field === "arrival" ? 0 : field === "burst" ? 0.01 : PRIORITY_MIN;
+  if (number < min) return false;
+
+  const wholeOnly = field === "priority" && !ALLOW_DECIMAL_PRIORITY;
+  if (wholeOnly) return Number.isSafeInteger(number);
+
+  const scaled = Math.round(number * 100);
+  return Number.isSafeInteger(scaled) && Math.abs(number * 100 - scaled) < 0.000001;
+}
+
 function readProcessesFromTable() {
   const updated = [];
   const rows = [...elements.tableBody.querySelectorAll("tr")];
+
   for (const [index, row] of rows.entries()) {
     const process = processes[index];
+
+    if (!PROCESS_ID_PATTERN.test(process.id)) {
+      showToast("Process IDs must be positive whole numbers (P1, P2, P3, ...).", "error");
+      setStatus("Check your inputs", "Process IDs must be positive whole numbers.");
+      return null;
+    }
+
     const values = {};
+
     for (const field of ["arrival", "burst", "priority"]) {
       const input = row.querySelector(`[data-field="${field}"]`);
       const value = input.value.trim();
-      const number = Number(value);
-      const min = field === "arrival" ? 0 : field === "burst" ? 0.01 : 1;
-      const valid = value !== "" && Number.isFinite(number) && number >= min &&
-        (field === "priority" ? Number.isSafeInteger(number) :
-          Number.isSafeInteger(Math.round(number * 100)) && Math.abs(number * 100 - Math.round(number * 100)) < 0.000001);
+      const valid = isValidFieldValue(field, value);
+
       input.setAttribute("aria-invalid", String(!valid));
+
       if (!valid) {
-        const message = field === "priority" ? "Priority must be a positive whole number." :
-          field === "arrival" ? "Arrival time must be 0 or greater (up to 2 decimal places)." :
-          "Burst time must be greater than 0 (up to 2 decimal places).";
+        const message = fieldMessage(field);
         input.focus();
         showToast(`${process.id}: ${message}`, "error");
         setStatus("Check your inputs", `${process.id}: ${message}`);
         return null;
       }
-      values[field] = number;
+
+      values[field] = Math.round(Number(value) * 100) / 100;
     }
+
     updated.push({ ...process, ...values });
   }
+
   return updated;
 }
 
@@ -285,7 +310,6 @@ function addProcess() {
 
   processes.push({ id, arrival: 0, burst: 1, priority: 1, order: number - 1 });
 
-  // Keep rows in P1, P2, P3... order so a refilled gap lands in its original place.
   processes.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
 
   renderProcessRows();
@@ -308,20 +332,15 @@ function removeProcess(id) {
   updateStep(1);
 }
 
-
-
 function getSortedByArrival(items) {
   return [...items].sort((a, b) => a.arrival - b.arrival || Number(a.id.slice(1)) - Number(b.id.slice(1)));
 }
 
 function addSegment(segments, processId, start, end) {
   if (end <= start) return;
-  // Retain each Round Robin time slice, even when the same process runs again.
   if (segments.length >= 4000) throw new Error("This schedule exceeds 4,000 execution segments. Increase the time quantum or reduce burst times.");
   segments.push({ id: processId, start, end });
 }
-
-
 
 function runFCFS(items) {
   const sorted = getSortedByArrival(items);
@@ -355,8 +374,6 @@ function runFCFS(items) {
     completed,
   };
 }
-
-
 
 function runSJF(items) {
   const pending = [...items];
@@ -409,8 +426,6 @@ function runSJF(items) {
   };
 }
 
-
-
 function runPriority(items) {
   const pending = [...items];
 
@@ -462,8 +477,6 @@ function runPriority(items) {
   };
 }
 
-
-
 function runRoundRobin(items, quantum) {
   const sorted = getSortedByArrival(items);
 
@@ -479,13 +492,11 @@ function runRoundRobin(items, quantum) {
   let queueHead = 0;
 
   while (completionTimes.size < items.length) {
-    // Add arrived processes to the ready queue.
     while (nextIndex < sorted.length && sorted[nextIndex].arrival <= time) {
       queue.push(sorted[nextIndex]);
       nextIndex++;
     }
 
-    // CPU is idle if no process is available.
     if (queueHead === queue.length) {
       const nextArrival = sorted[nextIndex].arrival;
 
@@ -508,13 +519,11 @@ function runRoundRobin(items, quantum) {
 
     addSegment(segments, process.id, start, time);
 
-    // Add newly arrived processes.
     while (nextIndex < sorted.length && sorted[nextIndex].arrival <= time) {
       queue.push(sorted[nextIndex]);
       nextIndex++;
     }
 
-    // Requeue unfinished processes.
     if (remaining.get(process.id) > 0) {
       queue.push(process);
     } else {
@@ -532,8 +541,6 @@ function runRoundRobin(items, quantum) {
     completed,
   };
 }
-
-
 
 function calculateMetrics(items, completed) {
   const byId = new Map(completed.map((p) => [p.id, p]));
@@ -571,21 +578,16 @@ function calculateMetrics(items, completed) {
   };
 }
 
-
-
 function processColor(id) {
   const number = Number(id.replace("P", "")) || 1;
 
   return PROCESS_COLORS[(number - 1) % PROCESS_COLORS.length];
 }
 
-
-
 function formatTime(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
 
-// Results (table + summary) always show two decimal places, e.g. 15.00
 function formatMs(value) {
   return value.toFixed(2);
 }
@@ -600,10 +602,8 @@ function drawGantt() {
   elements.ganttChart.replaceChildren();
 
   const avail = elements.ganttChart.clientWidth;
-  // Results panel may still be collapsed; openResults() draws again once visible.
   if (!segments.length || avail <= 0) return;
 
-  // Wrap into balanced rows so no block gets too narrow to read.
   const cap = Math.max(4, Math.floor(avail / 56));
   const rowCount = Math.ceil(segments.length / cap);
   const perRow = Math.ceil(segments.length / rowCount);
@@ -619,12 +619,10 @@ function drawGantt() {
     const usePure = minPx >= 56;
     if (!usePure) proportional = false;
 
-    // Pure proportional when it fits, otherwise blend with equal widths for readability.
     const weights = durations.map((d) =>
       usePure ? d / rowTotal : 0.4 * (d / rowTotal) + 0.6 / row.length,
     );
 
-    // Decide which timestamps fit without overlapping.
     const candidates = row.map((s, i) => {
       const text = formatTime(s.start / 100);
       const w = text.length * 11 + 12;
@@ -699,8 +697,6 @@ function drawGantt() {
   updateGanttNote();
 }
 
-
-
 function renderComputationTable(rows) {
   elements.computationBody.replaceChildren();
 
@@ -741,8 +737,6 @@ function renderComputationTable(rows) {
     elements.computationBody.append(tr);
   });
 }
-
-
 
 function updateGanttNote() {
   const note = document.getElementById("gantt-scale-note");
@@ -805,8 +799,6 @@ function clearResults() {
   closeResults();
 }
 
-
-
 function runSimulation() {
   clearResults();
   const current = readProcessesFromTable();
@@ -832,7 +824,6 @@ function runSimulation() {
   let result;
   try {
 
-  // Round Robin
   if (algorithm === "rr") {
     const quantum = Number(elements.quantumInput.value);
 
@@ -851,15 +842,12 @@ function runSimulation() {
 
     result = runRoundRobin(items, quantum * 100);
 
-    // Shortest Job First
   } else if (algorithm === "sjf") {
     result = runSJF(items);
 
-    // Priority
   } else if (algorithm === "priority") {
     result = runPriority(items);
 
-    // First Come, First Served
   } else {
     result = runFCFS(items);
   }
@@ -869,7 +857,6 @@ function runSimulation() {
     showToast(error.message, "error");
     return;
   }
-  // Calculate performance metrics from integer hundredths of a millisecond.
   const metrics = calculateMetrics(items, result.completed);
 
   const algorithmNames = {
@@ -879,13 +866,10 @@ function runSimulation() {
     rr: "Round Robin (RR)",
   };
 
-  // Render Gantt chart.
   renderGantt(result.segments);
 
-  // Render computation table.
   renderComputationTable(metrics.rows);
 
-  // Update summary cards.
   elements.totalWaiting.textContent = `${formatMs(metrics.totalWaiting / 100)} ms`;
 
   elements.averageWaiting.textContent = `${(metrics.averageWaiting / 100).toFixed(2)} ms`;
@@ -894,15 +878,12 @@ function runSimulation() {
 
   elements.averageTurnaround.textContent = `${(metrics.averageTurnaround / 100).toFixed(2)} ms`;
 
-  // Update selected algorithm.
   elements.resultAlgorithm.textContent = ({ fcfs: "FCFS", sjf: "SJF", priority: "Priority", rr: "RR" })[algorithm];
   elements.resultAlgorithm.title = algorithmNames[algorithm];
 
-  // Update timeline description.
   elements.ganttSubtitle.textContent = "CPU execution sequence";
   document.getElementById("gantt-total-time").textContent = `${formatTime((result.segments.at(-1)?.end ?? 0) / 100)} ms`;
 
-  // Display results.
   openResults();
 
   updateStep(4);
@@ -919,8 +900,6 @@ function runSimulation() {
     block: "start",
   });
 }
-
-
 
 function resetSimulation() {
   processes = INITIAL_PROCESSES.map((process, index) => ({
@@ -950,8 +929,6 @@ function resetSimulation() {
   showToast("Simulator has been reset to its initial values.", "success");
 }
 
-
-
 function clearAllProcesses() {
   if (!processes.length) return;
   processes = [];
@@ -970,7 +947,14 @@ function clearAllProcesses() {
   showToast("All process entries have been cleared.", "success");
 }
 
+function blockInvalidKeys(event, allowDecimal) {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
 
+  const blocked = ["-", "+", "e", "E"];
+  if (!allowDecimal) blocked.push(".", ",");
+
+  if (blocked.includes(event.key)) event.preventDefault();
+}
 
 elements.addButton.addEventListener("click", addProcess);
 
@@ -988,7 +972,6 @@ clearDialog.addEventListener("close", () => {
 
 elements.runButton.addEventListener("click", runSimulation);
 
-// Remove process
 elements.tableBody.addEventListener("click", (event) => {
   const button = event.target.closest("[data-remove-id]");
 
@@ -997,7 +980,19 @@ elements.tableBody.addEventListener("click", (event) => {
   }
 });
 
-// Process input changes
+elements.tableBody.addEventListener("keydown", (event) => {
+  if (!event.target.matches("[data-field]")) return;
+
+  const allowDecimal =
+    event.target.dataset.field !== "priority" || ALLOW_DECIMAL_PRIORITY;
+
+  blockInvalidKeys(event, allowDecimal);
+});
+
+elements.quantumInput.addEventListener("keydown", (event) => {
+  blockInvalidKeys(event, false);
+});
+
 elements.tableBody.addEventListener("input", (event) => {
   if (!event.target.matches("[data-field]")) return;
   event.target.removeAttribute("aria-invalid");
@@ -1006,7 +1001,6 @@ elements.tableBody.addEventListener("input", (event) => {
   updateStep(1);
 });
 
-// Algorithm selection
 document.querySelectorAll('input[name="algorithm"]').forEach((input) => {
   input.addEventListener("change", () => {
     updateQuantumVisibility();
@@ -1032,7 +1026,6 @@ document.querySelectorAll('input[name="algorithm"]').forEach((input) => {
   });
 });
 
-// Time Quantum input
 elements.quantumInput.addEventListener("input", () => {
   elements.quantumInput.removeAttribute("aria-invalid");
 
@@ -1043,7 +1036,6 @@ elements.quantumInput.addEventListener("input", () => {
   setStatus("Time Quantum updated.", "Run the simulation again to calculate the new schedule.");
 });
 
-// Results accordion
 elements.resultsToggle.addEventListener("click", () => {
   const isExpanded =
     elements.resultsToggle.getAttribute("aria-expanded") === "true";
@@ -1060,8 +1052,6 @@ elements.resultsToggle.addEventListener("click", () => {
     openResults();
   }
 });
-
-
 
 renderProcessRows();
 updateQuantumVisibility();
