@@ -1,0 +1,10 @@
+{
+    "files.associations": {
+        "input.css": "tailwindcss",
+        "components.css": "tailwindcss",
+        "homepage.css": "tailwindcss"
+    },
+    "css.lint.unknownAtRules": "ignore",
+    "scss.lint.unknownAtRules": "ignore",
+    "less.lint.unknownAtRules": "ignore"
+}

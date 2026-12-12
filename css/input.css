@@ -1,0 +1,80 @@
+
+@import "tailwindcss";
+@import "./components.css";
+@import "./homepage.css";
+
+@theme {
+
+    /* Brand Colors */
+    --color-cream: #FFF4C2;
+    --color-paper: #FFFCF3;
+    --color-lavender: #A77ACD;
+    --color-sky: #83D1E5;
+    --color-lime: #C5DF91;
+    --color-pink: #F4A0AF;
+    --color-ink: #201D2C;
+    --color-muted: #6B6675;
+
+    /* Typography */
+    --font-display: "Lilita One", sans-serif;
+    --font-heading: "Space Grotesk", sans-serif;
+    --font-body: "Inter", sans-serif;
+    --font-data: "IBM Plex Mono", monospace;
+
+    /* Border Radius */
+    --radius-input: 8px;
+    --radius-button: 12px;
+    --radius-process: 18px;
+    --radius-panel: 24px;
+
+    /* Shadows */
+    --shadow-retro-sm: 2px 2px 0px #201D2C;
+    --shadow-retro: 4px 4px 0px #201D2C;
+    --shadow-retro-lg: 6px 6px 0px #201D2C;
+}
+
+@layer base {
+
+    * {
+        box-sizing: border-box;
+    }
+
+    html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 30px;
+    }
+
+    body {
+        margin: 0;
+        min-width: 320px;
+        background: var(--color-cream);
+        color: var(--color-ink);
+        font-family: var(--font-body);
+        overflow-x: hidden;
+    }
+
+    a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    button,
+    a {
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    button {
+        font: inherit;
+    }
+
+    img {
+        max-width: 100%;
+        display: block;
+    }
+
+    ::selection {
+        background: var(--color-lavender);
+        color: var(--color-ink);
+    }
+
+}

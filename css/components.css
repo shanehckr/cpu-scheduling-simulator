@@ -1,0 +1,205 @@
+@layer components {
+
+    /* GENERAL CONTAINER */
+
+    .section-container {
+        width: min(100% - 48px, 1240px);
+        margin-inline: auto;
+    }
+
+
+    /* NAVIGATION */
+
+    .site-header {
+        @apply px-4 pt-5 pb-6;
+    }
+
+    .navbar {
+        @apply flex items-center justify-between
+               max-w-7xl mx-auto
+               bg-paper border-2 border-ink
+               rounded-full px-6 py-3;
+
+        box-shadow: 3px 4px 0 var(--color-lavender);
+    }
+
+    .brand {
+        @apply inline-flex items-center gap-3;
+    }
+
+    .brand-icon {
+        @apply flex items-center justify-center
+               w-10 h-10 rounded-lg
+               bg-lavender border-2 border-ink;
+
+        box-shadow: 2px 2px 0 var(--color-ink);
+    }
+
+    .brand-icon-face {
+        font-family: var(--font-data);
+        font-size: 10px;
+        font-weight: 700;
+    }
+
+    .brand-name {
+        font-family: var(--font-display);
+        font-size: 30px;
+        line-height: 1;
+    }
+
+    .nav-links {
+        @apply flex items-center gap-8;
+    }
+
+    .nav-link {
+        @apply font-bold text-sm
+               transition-colors duration-200;
+    }
+
+    .nav-link:hover {
+        color: var(--color-lavender);
+    }
+
+    .nav-link.active {
+        text-decoration: underline;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 5px;
+    }
+
+
+    /* BUTTONS */
+
+    .btn-primary {
+        @apply inline-flex items-center justify-center
+               gap-3 bg-lime text-ink font-bold
+               border-2 border-ink rounded-button
+               px-6 py-3 shadow-retro
+               transition-all duration-200;
+
+        font-family: var(--font-heading);
+    }
+
+    .btn-primary:hover {
+        transform: translate(-2px, -3px);
+        box-shadow: 6px 7px 0 var(--color-ink);
+    }
+
+    .btn-primary:active {
+        transform: translate(2px, 2px);
+        box-shadow: none;
+    }
+
+    .btn-primary:focus-visible,
+    .nav-simulator:focus-visible,
+    .nav-link:focus-visible,
+    .brand:focus-visible,
+    .btn-text:focus-visible {
+        outline: 3px solid var(--color-lavender);
+        outline-offset: 5px;
+    }
+
+    .nav-simulator {
+        @apply inline-flex items-center gap-2
+               bg-lavender text-ink font-bold
+               border-2 border-ink rounded-full
+               px-6 py-2 shadow-retro-sm
+               transition-all duration-200;
+    }
+
+    .nav-simulator:hover {
+        transform: translateY(-3px);
+        box-shadow: 4px 5px 0 var(--color-ink);
+    }
+
+    .nav-simulator:active {
+        transform: translateY(1px);
+        box-shadow: none;
+    }
+
+    .btn-text {
+        @apply inline-flex items-center gap-2
+               font-bold text-sm;
+    }
+
+    .btn-text:hover {
+        color: var(--color-lavender);
+    }
+
+
+    /* SECTION HEADINGS */
+
+    .section-heading {
+        text-align: center;
+        margin-bottom: 42px;
+    }
+
+    .eyebrow {
+        @apply inline-flex items-center
+               font-bold text-xs tracking-widest;
+
+        font-family: var(--font-data);
+        letter-spacing: 0.12em;
+    }
+
+    .section-title {
+        font-family: var(--font-display);
+        font-size: clamp(32px, 4vw, 52px);
+        line-height: 1.1;
+        margin: 12px 0;
+    }
+
+    .section-title span {
+        color: var(--color-lavender);
+    }
+
+    .section-description {
+        color: var(--color-muted);
+        line-height: 1.7;
+        max-width: 570px;
+        margin: 12px auto 0;
+    }
+
+}
+
+@media (max-width: 640px) {
+
+    .section-container {
+        width: min(100% - 30px, 1240px);
+    }
+
+    .site-header {
+        padding: 16px 12px 24px;
+    }
+
+    .navbar {
+        padding: 10px 12px;
+        gap: 8px;
+    }
+
+    .brand {
+        gap: 7px;
+    }
+
+    .brand-icon {
+        width: 32px;
+        height: 32px;
+    }
+
+    .brand-name {
+        font-size: 22px;
+    }
+
+    .nav-links {
+        gap: 12px;
+    }
+
+    .nav-link {
+        font-size: 12px;
+    }
+
+    .nav-simulator {
+        padding: 8px 12px;
+        font-size: 12px;
+    }
+
+}
