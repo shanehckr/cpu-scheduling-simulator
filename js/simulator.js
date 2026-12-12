@@ -793,10 +793,44 @@ function clearResults() {
     "CPU execution sequence";
   document.getElementById("gantt-total-time").textContent = "0 ms";
 
+  updateQuantumInfo(false, "");
+
   elements.resultsMessage.textContent =
     "Results will appear here after you run the simulation.";
 
   closeResults();
+}
+
+function updateQuantumInfo(show, text) {
+  let row = document.getElementById("gantt-quantum-row");
+
+  if (!row && show) {
+    const total = document.getElementById("gantt-total-time").closest(".gantt-total");
+
+    row = document.createElement("div");
+    row.id = "gantt-quantum-row";
+    row.dataset.created = "true";
+    row.style.cssText =
+      "display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:16px;font-size:15px;";
+
+    const label = document.createElement("span");
+    label.textContent = "Time Quantum (TQ)";
+
+    const value = document.createElement("strong");
+    value.id = "gantt-quantum-time";
+    value.style.fontWeight = "700";
+
+    row.append(label, value);
+    total.before(row);
+  }
+
+  if (!row) return;
+
+  row.hidden = !show;
+  if (row.dataset.created) row.style.display = show ? "flex" : "none";
+
+  const value = document.getElementById("gantt-quantum-time");
+  if (value && show) value.textContent = text;
 }
 
 function runSimulation() {
@@ -878,10 +912,16 @@ function runSimulation() {
 
   elements.averageTurnaround.textContent = `${(metrics.averageTurnaround / 100).toFixed(2)} ms`;
 
-  elements.resultAlgorithm.textContent = ({ fcfs: "FCFS", sjf: "SJF", priority: "Priority", rr: "RR" })[algorithm];
+  const isRoundRobin = algorithm === "rr";
+  const quantumText = `${Number(elements.quantumInput.value)} ms`;
+  const shortNames = { fcfs: "FCFS", sjf: "SJF", priority: "Priority", rr: "RR" };
+
+  elements.resultAlgorithm.textContent = shortNames[algorithm];
   elements.resultAlgorithm.title = algorithmNames[algorithm];
 
   elements.ganttSubtitle.textContent = "CPU execution sequence";
+
+  updateQuantumInfo(isRoundRobin, quantumText);
   document.getElementById("gantt-total-time").textContent = `${formatTime((result.segments.at(-1)?.end ?? 0) / 100)} ms`;
 
   openResults();
